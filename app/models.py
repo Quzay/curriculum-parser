@@ -235,7 +235,7 @@ class ETLJob(Base):
     user_id = Column(Integer, nullable=True)  # Who initiated the job
     
     # Status tracking
-    status = Column(SQLEnum(ETLJobStatus), nullable=False, default=ETLJobStatus.PENDING)
+    status = Column(SQLEnum(ETLJobStatus, values_callable=lambda enum_cls: [e.value for e in enum_cls], native_enum=False), nullable=False, default=ETLJobStatus.PENDING)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)

@@ -6,6 +6,7 @@ Defines asynchronous tasks for running ETL operations.
 
 import os
 import traceback
+import json
 from datetime import datetime
 from celery import current_task
 from celery.exceptions import MaxRetriesExceededError
@@ -73,7 +74,7 @@ def run_etl_task(self, input_file: str, discipline_id: int, user_id: int = None)
         # Update job record with success
         job.status = ETLJobStatus.COMPLETED
         job.completed_at = datetime.utcnow()
-        job.result_summary = result.get('summary', {})
+        job.result_summary = json.dumps(result.get('summary', {}), ensure_ascii=False)
         job.records_processed = result.get('records_processed', 0)
         job.records_created = result.get('records_created', 0)
         job.records_updated = result.get('records_updated', 0)
@@ -98,6 +99,7 @@ def run_etl_task(self, input_file: str, discipline_id: int, user_id: int = None)
         raise
         
     except Exception as e:
+        db.rollback()
         error_msg = f"{str(e)}\n{traceback.format_exc()}"
         
         try:

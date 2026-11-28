@@ -102,7 +102,7 @@ class TestUploadRouteIntegration:
 
         class _Task:
             @staticmethod
-            def delay(*_args, **_kwargs):
+            def apply_async(*, args, task_id):                
                 return None
 
         monkeypatch.setattr("celery_app.tasks.run_etl_task", _Task)

@@ -1,8 +1,10 @@
 import pytest
 import os
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+load_dotenv()
 # Set TEST_DATABASE_URL before importing app modules
 # This ensures tests use isolated test database
 TEST_DATABASE_URL = os.getenv(

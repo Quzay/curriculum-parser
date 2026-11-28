@@ -145,7 +145,10 @@ class FileUpload(Resource):
             # Try to start Celery task (async)
             try:
                 from celery_app.tasks import run_etl_task
-                run_etl_task.delay(job_id, filepath, discipline_id)
+                run_etl_task.apply_async(
+                    args = (filepath, discipline_id, user["user_id"]),
+                    task_id = task_id
+                )
             except Exception as celery_error:
                 # If Celery/Redis not available, run synchronously
                 try:
