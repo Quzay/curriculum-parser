@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.models import Discipline, ETLJob, ETLJobStatus, Lecturer
+from app.models import Discipline, ETLJob, ETLJobStatus, User, RoleEnum
 
 
 class _DummyAsyncResult:
@@ -18,10 +18,11 @@ class _DummyAsyncResult:
 
 
 def _create_discipline(db_session):
-    lecturer = Lecturer(
+    lecturer = User(
         full_name=f"Route Lecturer {uuid.uuid4().hex[:6]}",
         email=f"route_lect_{uuid.uuid4().hex[:8]}@test.com",
         password_hash="hash123",
+        role = RoleEnum.lecturer
     )
     db_session.add(lecturer)
     db_session.commit()

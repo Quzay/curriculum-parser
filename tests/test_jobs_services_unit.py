@@ -230,14 +230,14 @@ def test_get_or_create_job_creates_and_reuses(db_session):
         task_id=task_id,
         input_file="C:/tmp/plan.xlsx",
         discipline_id=None,
-        user_id=7,
+        user_id=None,
     )
     reused = tasks._get_or_create_job(
         db=db_session,
         task_id=task_id,
         input_file="C:/tmp/plan.xlsx",
         discipline_id=None,
-        user_id=7,
+        user_id=None,
     )
 
     assert created.id == reused.id

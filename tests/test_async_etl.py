@@ -13,7 +13,7 @@ import uuid
 from unittest.mock import patch, MagicMock
 from datetime import datetime, timezone
 
-from app.models import ETLJob, ETLJobStatus, Discipline, Lecturer, Section, Theme, Activity
+from app.models import ETLJob, ETLJobStatus, Discipline, User, RoleEnum, Section, Theme, Activity
 from app.database import SessionLocal
 
 
@@ -119,10 +119,11 @@ class TestETLIdempotency:
         from etl_service.db_loader import save_section, find_or_create_semester
         
         # Create prerequisite data
-        lecturer = Lecturer(
+        lecturer = User(
             full_name="Test Lecturer",
             email=unique_email("lecturer_idem"),
-            password_hash="hash123"
+            password_hash="hash123",
+            role=RoleEnum.lecturer
         )
         db_session.add(lecturer)
         db_session.commit()
@@ -169,10 +170,11 @@ class TestETLIdempotency:
         from etl_service.db_loader import save_section, save_theme, find_or_create_semester
         
         # Create prerequisite data
-        lecturer = Lecturer(
+        lecturer = User(
             full_name="Test Lecturer 2",
             email=unique_email("lecturer_idem2"),
-            password_hash="hash123"
+            password_hash="hash123",
+            role = RoleEnum.lecturer
         )
         db_session.add(lecturer)
         db_session.commit()
@@ -232,10 +234,11 @@ class TestETLIdempotency:
         load_activity_types(db_session)
         
         # Create prerequisite data
-        lecturer = Lecturer(
+        lecturer = User(
             full_name="Test Lecturer 3",
             email=unique_email("lecturer_idem3"),
-            password_hash="hash123"
+            password_hash="hash123",
+            role = RoleEnum.lecturer
         )
         db_session.add(lecturer)
         db_session.commit()

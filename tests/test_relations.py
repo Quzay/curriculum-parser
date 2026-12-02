@@ -10,7 +10,7 @@ Tests that foreign key relationships are validated:
 import pytest
 import json
 from app.database import SessionLocal, Base, engine
-from app.models import Lecturer, Discipline, Section, Theme, Activity, ActivityType
+from app.models import User, RoleEnum, Discipline, Section, Theme, Activity, ActivityType
 
 
 @pytest.fixture(scope='module')
@@ -28,11 +28,11 @@ def db_session():
 def seed_data(db_session):
     """Seed test data for relation tests."""
     # Create test lecturer
-    lecturer = Lecturer(
+    lecturer = User(
         full_name="Тестовий Викладач",
         email="test_relation@example.com",
         password_hash="hash123",
-        role="lecturer"
+        role = RoleEnum.lecturer
     )
     db_session.add(lecturer)
     db_session.flush()

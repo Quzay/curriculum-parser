@@ -87,11 +87,11 @@ def auth_headers(client, db_session):
     """
     import uuid
     from api.auth import hash_password, generate_token
-    from app.models import Student
+    from app.models import User
     
     # Create test user with unique email
     unique_email = f"etl_test_user_{uuid.uuid4().hex[:8]}@test.com"
-    test_user = Student(
+    test_user = User(
         full_name="ETL Test User",
         email=unique_email,
         password_hash=hash_password("testpass123")
@@ -104,7 +104,6 @@ def auth_headers(client, db_session):
         user_id=test_user.id,
         email=test_user.email,
         role=test_user.role.value,
-        user_type="student"
     )
     
     return {"Authorization": f"Bearer {token}"}
