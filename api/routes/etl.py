@@ -39,7 +39,6 @@ def get_current_user():
             'user_id': payload['user_id'],
             'email': payload['email'],
             'role': payload['role'],
-            'user_type': payload['user_type']
         }, None, None
     except Exception as e:
         return None, {"error": "Invalid token", "message": str(e)}, 401

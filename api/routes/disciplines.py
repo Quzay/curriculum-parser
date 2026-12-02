@@ -3,7 +3,7 @@ from flask_restful import Resource, reqparse
 from flask import request
 from marshmallow import ValidationError
 from app.database import SessionLocal
-from app.models import Discipline, Lecturer
+from app.models import Discipline, User, RoleEnum
 from api.validations import DisciplineSchema
 
 
@@ -27,9 +27,9 @@ def validate_lecturer_exists(db, lecturer_id):
     Returns:
         tuple: (is_valid, error_message)
     """
-    lecturer = db.query(Lecturer).filter(Lecturer.id == lecturer_id).first()
+    lecturer = db.query(User).filter(User.id == lecturer_id, User.role == RoleEnum.lecturer).first()
     if not lecturer:
-        return False, f"Lecturer with ID {lecturer_id} does not exist"
+        return False, f"User with ID {lecturer_id} does not exist or is not a lecturer"
     return True, None
 
 
