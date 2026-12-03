@@ -13,34 +13,11 @@ from flask_restful import Api, Resource
 
 from app.database import SessionLocal
 from app.models import Activity, ActivityType, Theme, Section, Discipline, Schedule
+from api.auth import token_required
 
 
 schedule_bp = Blueprint('schedule', __name__)
 api = Api(schedule_bp)
-
-
-def get_current_user():
-    """
-    Get current user from token.
-    
-    Returns tuple (user_dict, error_response, status_code)
-    """
-    auth_header = request.headers.get('Authorization')
-    if not auth_header or not auth_header.startswith('Bearer '):
-        return None, {"error": "Authentication required", "message": "Missing authorization token"}, 401
-    
-    token = auth_header.split(' ')[1]
-    
-    try:
-        from api.auth import decode_token
-        payload = decode_token(token)
-        return {
-            'user_id': payload['user_id'],
-            'email': payload['email'],
-            'role': payload['role'],
-        }, None, None
-    except Exception as e:
-        return None, {"error": "Invalid token", "message": str(e)}, 401
 
 
 WEEKDAY_TO_ENUM = {
@@ -87,7 +64,8 @@ def _serialize_schedule_entry(entry, activity, theme, section, discipline, activ
 
 class ScheduleList(Resource):
     """List all activities (schedule)."""
-    
+
+    @token_required
     def get(self):
         """
         Get list of all activities with pagination.
@@ -108,10 +86,6 @@ class ScheduleList(Resource):
             "pages": 5
         }
         """
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
         
         # Pagination params
         page = request.args.get('page', 1, type=int)
@@ -172,7 +146,8 @@ class ScheduleList(Resource):
 
 class ScheduleDetail(Resource):
     """Get activity details."""
-    
+
+    @token_required
     def get(self, activity_id):
         """
         Get activity details by ID.
@@ -187,12 +162,7 @@ class ScheduleDetail(Resource):
             "section": {...},
             "discipline": {...}
         }
-        """
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
-        
+        """  
         session = SessionLocal()
         try:
             activity = session.query(Activity).filter_by(id=activity_id).first()
@@ -239,7 +209,8 @@ class ScheduleDetail(Resource):
 
 class ActivityTypesList(Resource):
     """List all activity types."""
-    
+
+    @token_required
     def get(self):
         """
         Get list of all activity types.
@@ -253,11 +224,6 @@ class ActivityTypesList(Resource):
             ]
         }
         """
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
-        
         session = SessionLocal()
         try:
             types = session.query(ActivityType).order_by(ActivityType.id).all()
@@ -273,11 +239,8 @@ class ActivityTypesList(Resource):
 class SemesterScheduleBuilder(Resource):
     """Build schedule projection for a semester date interval."""
 
+    @token_required
     def get(self):
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
 
         start_date_raw = request.args.get("start_date")
         end_date_raw = request.args.get("end_date")
@@ -362,11 +325,8 @@ class SemesterScheduleBuilder(Resource):
 class DisciplineScheduleByDate(Resource):
     """Get discipline schedule for a specific date."""
 
+    @token_required
     def get(self, discipline_id, date_str):
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
 
         target_date = _parse_iso_date(date_str)
         if not target_date:

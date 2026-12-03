@@ -14,39 +14,19 @@ from datetime import datetime
 
 from app.database import SessionLocal
 from app.models import ETLJob, ETLJobStatus, Discipline
+from api.auth import token_required
 
 
 etl_bp = Blueprint('etl', __name__)
 api = Api(etl_bp)
 
 
-def get_current_user():
-    """
-    Get current user from token.
-    
-    Returns tuple (user_dict, error_response, status_code)
-    """
-    auth_header = request.headers.get('Authorization')
-    if not auth_header or not auth_header.startswith('Bearer '):
-        return None, {"error": "Authentication required", "message": "Missing authorization token"}, 401
-    
-    token = auth_header.split(' ')[1]
-    
-    try:
-        from api.auth import decode_token
-        payload = decode_token(token)
-        return {
-            'user_id': payload['user_id'],
-            'email': payload['email'],
-            'role': payload['role'],
-        }, None, None
-    except Exception as e:
-        return None, {"error": "Invalid token", "message": str(e)}, 401
 
 
 class ETLStart(Resource):
     """Start a new ETL job asynchronously."""
-    
+
+    @token_required
     def post(self):
         """
         Start ETL process asynchronously.
@@ -64,9 +44,7 @@ class ETLStart(Resource):
             "status_url": "/api/etl/status/abc-123-def"
         }
         """
-        current_user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
+        current_user = g.current_user
         
         data = request.get_json()
         
@@ -114,7 +92,8 @@ class ETLStart(Resource):
 
 class ETLStatus(Resource):
     """Get status of an ETL job."""
-    
+
+    @token_required
     def get(self, task_id):
         """
         Get ETL job status by task ID.
@@ -126,11 +105,7 @@ class ETLStatus(Resource):
             "progress": 100,
             "result": {...}
         }
-        """
-        current_user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
-        
+        """    
         # Try to get from Celery first
         try:
             from celery_app.tasks import run_etl_task
@@ -206,7 +181,8 @@ class ETLStatus(Resource):
 
 class ETLJobList(Resource):
     """List ETL jobs with pagination."""
-    
+
+    @token_required
     def get(self):
         """
         List all ETL jobs.
@@ -224,11 +200,7 @@ class ETLJobList(Resource):
             "per_page": 10,
             "pages": 5
         }
-        """
-        current_user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
-        
+        """ 
         page = request.args.get('page', 1, type=int)
         per_page = min(request.args.get('per_page', 10, type=int), 100)
         status_filter = request.args.get('status')
@@ -278,16 +250,14 @@ class ETLJobList(Resource):
 
 class ETLJobDetail(Resource):
     """Get detailed information about a specific ETL job."""
-    
+
+    @token_required
     def get(self, job_id):
         """
         Get ETL job details by ID.
         
         Returns full job information including result summary and error details.
         """
-        current_user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
         
         db = SessionLocal()
         try:
