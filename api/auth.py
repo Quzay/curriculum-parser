@@ -9,7 +9,7 @@ import jwt
 import hashlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import request, jsonify, g
+from flask import request, g
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
@@ -124,16 +124,26 @@ def token_required(f):
         try:
             # Decode and verify token
             payload = decode_token(token)
-            
-            # Store user info in Flask's g object
-            g.current_user = {
-                'user_id': payload['user_id'],
-                'email': payload['email'],
-                'role': payload['role'],
-            }
-            
-            # Set database session variables for RLS
-            _set_db_session_context(payload['user_id'], payload['role'])
+            db =SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == payload.get("user_id")).first()
+
+                if not user:
+                    return {
+                        'error': 'Authentication required',
+                        'message': 'User not found'
+                    }, 401
+                
+                g.current_user = {
+                    'user_id': user.id,
+                    'email': user.email,
+                    'role': user.role.value,
+                }
+
+                # Set database session variables for RLS
+                _set_db_session_context(user.id, user.role.value)
+            finally:
+                db.close()
             
         except jwt.ExpiredSignatureError:
             return ({
@@ -166,7 +176,7 @@ def role_required(*allowed_roles):
         @wraps(f)
         def decorated(*args, **kwargs):
             if not hasattr(g, 'current_user'):
-                return jsonify({
+                return ({
                     'error': 'Authentication required',
                     'message': 'Please authenticate first'
                 }), 401
@@ -179,7 +189,7 @@ def role_required(*allowed_roles):
             
             # Check if user's role is in allowed roles
             if user_role not in allowed_roles:
-                return jsonify({
+                return ({
                     'error': 'Access denied',
                     'message': f'Required role: {", ".join(allowed_roles)}'
                 }), 403
@@ -191,29 +201,7 @@ def role_required(*allowed_roles):
 
 
 def admin_required(f):
-    """
-    Decorator that requires admin role for the endpoint.
-    
-    Shortcut for @role_required('admin').
-    Must be used after @token_required decorator.
-    """
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if not hasattr(g, 'current_user'):
-            return jsonify({
-                'error': 'Authentication required',
-                'message': 'Please authenticate first'
-            }), 401
-        
-        if g.current_user.get('role') != 'admin':
-            return jsonify({
-                'error': 'Access denied',
-                'message': 'Admin privileges required'
-            }), 403
-        
-        return f(*args, **kwargs)
-    
-    return decorated
+    return role_required("admin")(f)
 
 
 # ============================================================================
