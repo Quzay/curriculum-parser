@@ -37,5 +37,8 @@ def create_app(config_class=Config):
     @app.route('/health')
     def health():
         return {'status': 'healthy', 'service': 'curriculum-parser-api'}
+
+    from api.cli import register_commands
+    register_commands(app)
     
     return app
