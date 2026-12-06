@@ -21,7 +21,9 @@ from api.auth import (
     generate_token,
     decode_token,
     authenticate_user,
-    register_user
+    register_user,
+    role_required,
+    admin_required
 )
 
 
@@ -320,7 +322,51 @@ class TestAuthEndpoints:
         assert response.status_code == 200
         data = response.get_json()
         assert data['user']['email'] == 'me_test@test.auth.com'
-    
+
+    def test_me_returns_updated_role_(self, client, db_session):
+
+        register_response = client.post('/api/auth/register', json={
+            'email': 'role_update@test.auth.com',
+            'password': 'password123',
+            'full_name': 'Role Update User',
+        })
+        assert register_response.status_code == 201
+        token = register_response.get_json()['token']
+
+        assert decode_token(token)["role"] == RoleEnum.viewer.value
+
+        user = db_session.query(User).filter_by(email = 'role_update@test.auth.com').first()
+
+        user.role = RoleEnum.lecturer
+        db_session.commit()
+
+        response = client.get("/api/auth/me" , headers ={
+            'Authorization': f'Bearer {token}'
+        })
+        assert response.status_code == 200
+        assert response.get_json()["user"]["role"] == RoleEnum.lecturer.value
+
+    def test_me_rejects_deleted_user(self, client, db_session):
+        
+        register_response = client.post('/api/auth/register', json={
+                    'email': 'role_update@test.auth.com',
+                    'password': 'password123',
+                    'full_name': 'Role Update User',
+                })
+        assert register_response.status_code == 201
+        token = register_response.get_json()['token']
+        
+        user = db_session.query(User).filter_by(email = 'role_update@test.auth.com').first()
+
+        db_session.delete(user)
+        db_session.commit()
+
+        response = client.get("/api/auth/me" , headers ={
+                    'Authorization': f'Bearer {token}'
+                })
+        assert response.status_code == 401
+        assert response.get_json()["message"] == "User not found"
+
     def test_me_endpoint_without_token(self, client):
         """GET /api/auth/me should fail without token."""
         response = client.get('/api/auth/me')
@@ -349,3 +395,65 @@ class TestProtectedEndpoints:
             'Authorization': 'Bearer invalid.token.here'
         })
         assert response.status_code == 401
+
+
+class TestRoleAuthorization:
+
+    def test_role_required_without_authentication(self, app):
+        with app.test_request_context():
+            @role_required('lecturer')
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == 401
+
+    def test_role_required_reject_viewer(self, app):
+        with app.test_request_context():
+            g.current_user = {"role" : "viewer"}
+
+            @role_required("lecturer")
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == 403
+
+    def test_role_required_allows_lecturer(self, app):
+        with app.test_request_context():
+            g.current_user = {"role" : "lecturer"}
+
+            @role_required("lecturer")
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response, status = protected()
+            assert status == 200
+
+    def test_role_required_allows_admin(self, app):
+        with app.test_request_context():
+            g.current_user = {"role" : "admin"} 
+
+            @role_required("lecturer")
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == 200
+
+
+    @pytest.mark.parametrize("role, expected_status", [
+        ("viewer" , 403),
+        ("lecturer" , 403),
+        ("admin" , 200),
+    ])
+    def test_admin_required(self, app, role, expected_status):
+        with app.test_request_context():
+            g.current_user = {"role" : role}
+
+            @admin_required
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == expected_status
