@@ -107,3 +107,27 @@ def auth_headers(client, db_session):
     )
     
     return {"Authorization": f"Bearer {token}"}
+
+@pytest.fixture(scope="function")
+def admin_auth_header(client, db_session):
+        from app.models import User, RoleEnum
+        from api.auth import hash_password
+        admin = User(
+            full_name="Test Admin",
+            email="testadmin@test.auth.com",
+            password_hash=hash_password("testadminpass"),
+            role=RoleEnum.admin
+        )
+
+        db_session.add(admin)
+        db_session.commit()
+
+        response = client.post("/api/auth/login", json={
+            "email": "testadmin@test.auth.com",
+            "password": "testadminpass"
+        })
+
+        data = response.get_json()
+        access_token = data["token"]
+
+        return {"Authorization": f"Bearer {access_token}"}

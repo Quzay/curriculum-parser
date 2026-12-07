@@ -18,6 +18,7 @@ def register_routes(api: Api):
     from api.routes.disciplines import DisciplineListResource, DisciplineResource
     from api.routes.sections import SectionListResource, SectionResource
     from api.routes.auth import AuthRegister, AuthLogin, AuthMe
+    from api.routes.users import ChangeRole
     
     # Health check
     api.add_resource(HealthResource, '/health')
@@ -35,6 +36,8 @@ def register_routes(api: Api):
     api.add_resource(SectionListResource, '/sections')
     api.add_resource(SectionResource, '/sections/<int:id>')
 
+    # Users
+    api.add_resource(ChangeRole, '/users/<int:user_id>/role')
 
 def register_etl_routes(app):
     """
