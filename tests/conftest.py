@@ -108,26 +108,50 @@ def auth_headers(client, db_session):
     
     return {"Authorization": f"Bearer {token}"}
 
-@pytest.fixture(scope="function")
-def admin_auth_header(client, db_session):
-        from app.models import User, RoleEnum
-        from api.auth import hash_password
-        admin = User(
-            full_name="Test Admin",
-            email="testadmin@test.auth.com",
-            password_hash=hash_password("testadminpass"),
-            role=RoleEnum.admin
-        )
+@pytest.fixture
+def admin_auth_header(db_session):
+    import uuid
+    from app.models import User, RoleEnum
+    from api.auth import hash_password, generate_token
 
-        db_session.add(admin)
-        db_session.commit()
+    admin = User(
+        full_name="Test Admin",
+        email=f"admin_{uuid.uuid4().hex[:8]}@test.com",
+        password_hash=hash_password("testadminpass"),
+        role=RoleEnum.admin
+    )
 
-        response = client.post("/api/auth/login", json={
-            "email": "testadmin@test.auth.com",
-            "password": "testadminpass"
-        })
+    db_session.add(admin)
+    db_session.commit()
 
-        data = response.get_json()
-        access_token = data["token"]
+    token = generate_token(
+        user_id=admin.id,
+        email=admin.email,
+        role=admin.role.value
+    )
 
-        return {"Authorization": f"Bearer {access_token}"}
+    return {"Authorization": f"Bearer {token}"}
+
+@pytest.fixture
+def lecturer_auth_header(db_session):
+    import uuid
+    from app.models import User, RoleEnum
+    from api.auth import hash_password, generate_token
+
+    lecturer = User(
+        full_name="Test Lecturer",
+        email=f"lecturer_{uuid.uuid4().hex[:8]}@test.com",
+        password_hash=hash_password("testpass123"),
+        role=RoleEnum.lecturer
+    )
+
+    db_session.add(lecturer)
+    db_session.commit()
+
+    token = generate_token(
+        user_id=lecturer.id,
+        email=lecturer.email,
+        role=lecturer.role.value
+    )
+
+    return {"Authorization": f"Bearer {token}"}

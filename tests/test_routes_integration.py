@@ -66,21 +66,21 @@ class TestDisciplinesRoutesIntegration:
         assert response.status_code == 200
         assert isinstance(response.get_json(), list)
 
-    def test_disciplines_post_no_data_returns_400(self, client):
-        response = client.post("/api/disciplines", json={})
+    def test_disciplines_post_no_data_returns_400(self, client, admin_auth_header):
+        response = client.post("/api/disciplines", json={}, headers = admin_auth_header)
         assert response.status_code == 400
 
     def test_disciplines_get_by_id_not_found(self, client):
         response = client.get("/api/disciplines/999999")
         assert response.status_code == 404
 
-    def test_disciplines_put_no_data_returns_400(self, client, db_session):
+    def test_disciplines_put_no_data_returns_400(self, client, db_session, admin_auth_header):
         discipline = _create_discipline(db_session)
-        response = client.put(f"/api/disciplines/{discipline.id}", json={})
+        response = client.put(f"/api/disciplines/{discipline.id}", json={}, headers = admin_auth_header)
         assert response.status_code == 400
 
-    def test_disciplines_delete_not_found(self, client):
-        response = client.delete("/api/disciplines/999999")
+    def test_disciplines_delete_not_found(self, client, admin_auth_header):
+        response = client.delete("/api/disciplines/999999", headers = admin_auth_header)
         assert response.status_code == 404
 
 

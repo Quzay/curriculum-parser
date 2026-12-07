@@ -1,11 +1,11 @@
 """Disciplines API endpoints."""
-from flask_restful import Resource, reqparse
-from flask import request
+from flask_restful import Resource
+from flask import request, g
 from marshmallow import ValidationError
 from app.database import SessionLocal
 from app.models import Discipline, User, RoleEnum
 from api.validations import DisciplineSchema
-
+from api.auth import token_required, role_required, admin_required
 
 # Initialize schema
 discipline_schema = DisciplineSchema()
@@ -50,7 +50,9 @@ class DisciplineListResource(Resource):
             } for d in disciplines]
         finally:
             db.close()
-    
+
+    @token_required
+    @admin_required
     def post(self):
         """
         Create new discipline.
@@ -127,6 +129,8 @@ class DisciplineResource(Resource):
         finally:
             db.close()
     
+    @token_required
+    @role_required('lecturer')
     def put(self, id):
         """
         Update discipline by ID.
@@ -144,6 +148,10 @@ class DisciplineResource(Resource):
             
             if not discipline:
                 return {'error': 'Discipline not found'}, 404
+
+            if g.current_user["role"] == "lecturer":
+                if discipline.lecturer_id != g.current_user["user_id"]:
+                    return {"error": "Access denied"}, 403
             
             data = request.get_json()
             if not data:
@@ -154,9 +162,14 @@ class DisciplineResource(Resource):
                 validated_data = discipline_schema.load(data, partial=True)
             except ValidationError as err:
                 return {'error': 'Validation failed', 'details': err.messages}, 422
+
+            
             
             # Validate relation if lecturer_id is being updated
             if 'lecturer_id' in data:
+                if g.current_user["role"] == "lecturer":
+                    return {"error": "Only administrators can reassign disciplines"}, 403
+            
                 is_valid, error_msg = validate_lecturer_exists(db, data['lecturer_id'])
                 if not is_valid:
                     return {'error': 'Validation failed', 'details': {'lecturer_id': [error_msg]}}, 422
@@ -186,7 +199,9 @@ class DisciplineResource(Resource):
             return {'error': str(e)}, 500
         finally:
             db.close()
-    
+
+    @token_required
+    @admin_required
     def delete(self, id):
         """Delete discipline by ID."""
         db = get_db()
