@@ -34,7 +34,7 @@ def register_routes(api: Api):
     
     # Sections
     api.add_resource(SectionListResource, '/sections')
-    api.add_resource(SectionResource, '/sections/<int:id>')
+    api.add_resource(SectionResource, '/sections/<int:section_id>')
 
     # Users
     api.add_resource(ChangeRole, '/users/<int:user_id>/role')

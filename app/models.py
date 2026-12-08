@@ -75,7 +75,7 @@ class Discipline(Base):
     lecturer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
 
     lecturer = relationship("User", back_populates="disciplines")
-    sections = relationship("Section", back_populates="discipline")
+    sections = relationship("Section", back_populates="discipline", cascade="all, delete", passive_deletes=True)
 
 
 # 3. Semester
@@ -98,7 +98,7 @@ class Section(Base):
     semester_id = Column(Integer, ForeignKey("semesters.id"))
 
     discipline = relationship("Discipline", back_populates="sections")
-    themes = relationship("Theme", back_populates="section")
+    themes = relationship("Theme", back_populates="section", cascade="all, delete", passive_deletes=True)
 
 
 # 5. Theme (Topic)
@@ -111,7 +111,7 @@ class Theme(Base):
     total_hours = Column(Integer, nullable=False, default=0)
 
     section = relationship("Section", back_populates="themes")
-    activities = relationship("Activity", back_populates="theme")
+    activities = relationship("Activity", back_populates="theme", cascade="all, delete", passive_deletes=True)
 
 
 # 6. Activity Type (lecture, practice, lab, etc.)
