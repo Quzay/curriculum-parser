@@ -14,14 +14,16 @@ from flask import g
 from sqlalchemy.orm import Session
 
 from app.database import engine
-from app.models import Lecturer, Student, RoleEnum
+from app.models import User, RoleEnum
 from api.auth import (
     hash_password,
     verify_password,
     generate_token,
     decode_token,
     authenticate_user,
-    register_user
+    register_user,
+    role_required,
+    admin_required
 )
 
 
@@ -34,13 +36,11 @@ def db_session():
     """Create a database session for testing."""
     session = Session(bind=engine)
     # Clean up test users before each test
-    session.query(Lecturer).filter(Lecturer.email.like('%@test.auth.com')).delete()
-    session.query(Student).filter(Student.email.like('%@test.auth.com')).delete()
+    session.query(User).filter(User.email.like('%@test.auth.com')).delete()
     session.commit()
     yield session
     # Clean up after test
-    session.query(Lecturer).filter(Lecturer.email.like('%@test.auth.com')).delete()
-    session.query(Student).filter(Student.email.like('%@test.auth.com')).delete()
+    session.query(User).filter(User.email.like('%@test.auth.com')).delete()
     session.commit()
     session.close()
 
@@ -102,7 +102,6 @@ class TestJWTTokens:
             user_id=1,
             email="test@example.com",
             role="admin",
-            user_type="lecturer"
         )
         
         assert isinstance(token, str)
@@ -114,7 +113,6 @@ class TestJWTTokens:
             user_id=42,
             email="user@test.auth.com",
             role="viewer",
-            user_type="student"
         )
         
         payload = decode_token(token)
@@ -122,7 +120,6 @@ class TestJWTTokens:
         assert payload['user_id'] == 42
         assert payload['email'] == "user@test.auth.com"
         assert payload['role'] == "viewer"
-        assert payload['user_type'] == "student"
     
     def test_decode_token_contains_expiration(self):
         """Token payload should contain expiration time."""
@@ -130,7 +127,6 @@ class TestJWTTokens:
             user_id=1,
             email="test@test.auth.com",
             role="admin",
-            user_type="lecturer"
         )
         
         payload = decode_token(token)
@@ -159,8 +155,6 @@ class TestUserRegistration:
             email="new_student@test.auth.com",
             password="password123",
             full_name="Test Student",
-            user_type="student",
-            role=RoleEnum.viewer
         )
         
         assert error is None
@@ -169,20 +163,6 @@ class TestUserRegistration:
         assert user.full_name == "Test Student"
         assert user.role == RoleEnum.viewer
     
-    def test_register_lecturer_success(self, db_session):
-        """Should successfully register a new lecturer."""
-        user, error = register_user(
-            email="new_lecturer@test.auth.com",
-            password="password123",
-            full_name="Test Lecturer",
-            user_type="lecturer",
-            role=RoleEnum.lecturer
-        )
-        
-        assert error is None
-        assert user is not None
-        assert user.email == "new_lecturer@test.auth.com"
-        assert user.role == RoleEnum.lecturer
     
     def test_register_duplicate_email_fails(self, db_session):
         """Should fail when registering with existing email."""
@@ -191,7 +171,6 @@ class TestUserRegistration:
             email="duplicate@test.auth.com",
             password="password123",
             full_name="First User",
-            user_type="student"
         )
         
         # Try to register with same email
@@ -199,24 +178,25 @@ class TestUserRegistration:
             email="duplicate@test.auth.com",
             password="different_password",
             full_name="Second User",
-            user_type="student"
         )
         
         assert user is None
         assert "already registered" in error
     
-    def test_register_admin_role(self, db_session):
-        """Should be able to register user with admin role."""
-        user, error = register_user(
-            email="admin@test.auth.com",
-            password="admin_password",
-            full_name="Admin User",
-            user_type="lecturer",
-            role=RoleEnum.admin
-        )
-        
-        assert error is None
-        assert user.role == RoleEnum.admin
+    def test_register_cannot_assign_admin_role(self, client, db_session):
+        response = client.post('/api/auth/register', json={
+            'email': 'admin@test.auth.com',
+            'password': 'admin_password',
+            'full_name': 'Admin User',
+            'role': 'admin'
+        })
+    
+        assert response.status_code == 201
+        data = response.get_json()
+        assert data['user']['role'] == RoleEnum.viewer.value
+    
+        payload = decode_token(data['token'])
+        assert payload['role'] == RoleEnum.viewer.value
 
 
 # ============================================================================
@@ -233,31 +213,15 @@ class TestUserAuthentication:
             email="auth_student@test.auth.com",
             password="correct_password",
             full_name="Auth Student",
-            user_type="student"
         )
         
         # Authenticate
-        user, user_type = authenticate_user("auth_student@test.auth.com", "correct_password")
+        user = authenticate_user("auth_student@test.auth.com", "correct_password")
         
         assert user is not None
-        assert user_type == "student"
+        assert user.role == RoleEnum.viewer
         assert user.email == "auth_student@test.auth.com"
     
-    def test_authenticate_valid_lecturer(self, db_session):
-        """Should authenticate lecturer with correct credentials."""
-        # Register a lecturer first
-        register_user(
-            email="auth_lecturer@test.auth.com",
-            password="lecturer_pass",
-            full_name="Auth Lecturer",
-            user_type="lecturer"
-        )
-        
-        # Authenticate
-        user, user_type = authenticate_user("auth_lecturer@test.auth.com", "lecturer_pass")
-        
-        assert user is not None
-        assert user_type == "lecturer"
     
     def test_authenticate_wrong_password(self, db_session):
         """Should fail with incorrect password."""
@@ -266,21 +230,18 @@ class TestUserAuthentication:
             email="wrong_pass@test.auth.com",
             password="correct_password",
             full_name="Test User",
-            user_type="student"
         )
         
         # Try wrong password
-        user, user_type = authenticate_user("wrong_pass@test.auth.com", "wrong_password")
+        user = authenticate_user("wrong_pass@test.auth.com", "wrong_password")
         
         assert user is None
-        assert user_type is None
     
     def test_authenticate_nonexistent_email(self, db_session):
         """Should fail with non-existent email."""
-        user, user_type = authenticate_user("nonexistent@test.auth.com", "any_password")
+        user = authenticate_user("nonexistent@test.auth.com", "any_password")
         
         assert user is None
-        assert user_type is None
 
 
 # ============================================================================
@@ -296,7 +257,6 @@ class TestAuthEndpoints:
             'email': 'api_register@test.auth.com',
             'password': 'password123',
             'full_name': 'API Test User',
-            'user_type': 'student'
         })
         
         assert response.status_code == 201
@@ -321,7 +281,6 @@ class TestAuthEndpoints:
             'email': 'login_test@test.auth.com',
             'password': 'password123',
             'full_name': 'Login Test User',
-            'user_type': 'student'
         })
         
         # Then login
@@ -352,7 +311,6 @@ class TestAuthEndpoints:
             'email': 'me_test@test.auth.com',
             'password': 'password123',
             'full_name': 'Me Test User',
-            'user_type': 'student'
         })
         token = register_response.get_json()['token']
         
@@ -364,7 +322,51 @@ class TestAuthEndpoints:
         assert response.status_code == 200
         data = response.get_json()
         assert data['user']['email'] == 'me_test@test.auth.com'
-    
+
+    def test_me_returns_updated_role_(self, client, db_session):
+
+        register_response = client.post('/api/auth/register', json={
+            'email': 'role_update@test.auth.com',
+            'password': 'password123',
+            'full_name': 'Role Update User',
+        })
+        assert register_response.status_code == 201
+        token = register_response.get_json()['token']
+
+        assert decode_token(token)["role"] == RoleEnum.viewer.value
+
+        user = db_session.query(User).filter_by(email = 'role_update@test.auth.com').first()
+
+        user.role = RoleEnum.lecturer
+        db_session.commit()
+
+        response = client.get("/api/auth/me" , headers ={
+            'Authorization': f'Bearer {token}'
+        })
+        assert response.status_code == 200
+        assert response.get_json()["user"]["role"] == RoleEnum.lecturer.value
+
+    def test_me_rejects_deleted_user(self, client, db_session):
+        
+        register_response = client.post('/api/auth/register', json={
+                    'email': 'role_update@test.auth.com',
+                    'password': 'password123',
+                    'full_name': 'Role Update User',
+                })
+        assert register_response.status_code == 201
+        token = register_response.get_json()['token']
+        
+        user = db_session.query(User).filter_by(email = 'role_update@test.auth.com').first()
+
+        db_session.delete(user)
+        db_session.commit()
+
+        response = client.get("/api/auth/me" , headers ={
+                    'Authorization': f'Bearer {token}'
+                })
+        assert response.status_code == 401
+        assert response.get_json()["message"] == "User not found"
+
     def test_me_endpoint_without_token(self, client):
         """GET /api/auth/me should fail without token."""
         response = client.get('/api/auth/me')
@@ -393,3 +395,65 @@ class TestProtectedEndpoints:
             'Authorization': 'Bearer invalid.token.here'
         })
         assert response.status_code == 401
+
+
+class TestRoleAuthorization:
+
+    def test_role_required_without_authentication(self, app):
+        with app.test_request_context():
+            @role_required('lecturer')
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == 401
+
+    def test_role_required_reject_viewer(self, app):
+        with app.test_request_context():
+            g.current_user = {"role" : "viewer"}
+
+            @role_required("lecturer")
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == 403
+
+    def test_role_required_allows_lecturer(self, app):
+        with app.test_request_context():
+            g.current_user = {"role" : "lecturer"}
+
+            @role_required("lecturer")
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response, status = protected()
+            assert status == 200
+
+    def test_role_required_allows_admin(self, app):
+        with app.test_request_context():
+            g.current_user = {"role" : "admin"} 
+
+            @role_required("lecturer")
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == 200
+
+
+    @pytest.mark.parametrize("role, expected_status", [
+        ("viewer" , 403),
+        ("lecturer" , 403),
+        ("admin" , 200),
+    ])
+    def test_admin_required(self, app, role, expected_status):
+        with app.test_request_context():
+            g.current_user = {"role" : role}
+
+            @admin_required
+            def protected():
+                return {"message" : "Success"} , 200
+
+            response , status = protected()
+            assert status == expected_status

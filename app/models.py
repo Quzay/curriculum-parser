@@ -52,21 +52,8 @@ class ETLJobStatus(str, enum.Enum):
     RETRYING = "retrying"
 
 
-# 1. Lecturer
-class Lecturer(Base):
-    __tablename__ = "lecturers"
-
-    id = Column(Integer, primary_key=True)
-    full_name = Column(String(100), nullable=False)
-    email = Column(String(120), unique=True, nullable=False, index=True)
-    password_hash = Column(String(255), nullable=False)
-    role = Column(SQLEnum(RoleEnum), nullable=False, default=RoleEnum.lecturer)
-
-    disciplines = relationship("Discipline", back_populates="lecturer")
-
-# Student model
-class Student(Base):
-    __tablename__ = "students"
+class User(Base):
+    __tablename__ = "users"
 
     id = Column(Integer, primary_key=True)
     full_name = Column(String(100), nullable=False)
@@ -74,6 +61,8 @@ class Student(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(SQLEnum(RoleEnum), nullable=False, default=RoleEnum.viewer)
 
+    disciplines = relationship("Discipline", back_populates="lecturer")
+    etl_jobs = relationship("ETLJob" , back_populates="user")
 
 # 2. Discipline (Course)
 class Discipline(Base):
@@ -83,10 +72,10 @@ class Discipline(Base):
     name = Column(String(200), nullable=False)
     course = Column(Integer, nullable=False)
     ects_credits = Column(Numeric(4, 1), nullable=False)
-    lecturer_id = Column(Integer, ForeignKey("lecturers.id", ondelete="CASCADE"), nullable=False)
+    lecturer_id = Column(Integer, ForeignKey("users.id"), nullable=False)
 
-    lecturer = relationship("Lecturer", back_populates="disciplines")
-    sections = relationship("Section", back_populates="discipline")
+    lecturer = relationship("User", back_populates="disciplines")
+    sections = relationship("Section", back_populates="discipline", cascade="all, delete", passive_deletes=True)
 
 
 # 3. Semester
@@ -109,7 +98,7 @@ class Section(Base):
     semester_id = Column(Integer, ForeignKey("semesters.id"))
 
     discipline = relationship("Discipline", back_populates="sections")
-    themes = relationship("Theme", back_populates="section")
+    themes = relationship("Theme", back_populates="section", cascade="all, delete", passive_deletes=True)
 
 
 # 5. Theme (Topic)
@@ -122,7 +111,7 @@ class Theme(Base):
     total_hours = Column(Integer, nullable=False, default=0)
 
     section = relationship("Section", back_populates="themes")
-    activities = relationship("Activity", back_populates="theme")
+    activities = relationship("Activity", back_populates="theme", cascade="all, delete", passive_deletes=True)
 
 
 # 6. Activity Type (lecture, practice, lab, etc.)
@@ -162,7 +151,7 @@ class Schedule(Base):
     __tablename__ = "schedule"
 
     id = Column(Integer, primary_key=True)
-    day = Column(SQLEnum(WeekdayEnum), nullable=False)
+    day = Column(SQLEnum(WeekdayEnum, name="weekday"), nullable=False)
     pair_number = Column(Integer, nullable=False)
     room = Column(String(20))
     activity_id = Column(Integer, ForeignKey("activities.id", ondelete="CASCADE"), unique=True, nullable=False)
@@ -232,10 +221,10 @@ class ETLJob(Base):
     # Job metadata
     input_file = Column(String(255), nullable=False)
     discipline_id = Column(Integer, ForeignKey("disciplines.id"), nullable=True)
-    user_id = Column(Integer, nullable=True)  # Who initiated the job
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)  # Who initiated the job
     
     # Status tracking
-    status = Column(SQLEnum(ETLJobStatus), nullable=False, default=ETLJobStatus.PENDING)
+    status = Column(SQLEnum(ETLJobStatus, values_callable=lambda enum_cls: [e.value for e in enum_cls], native_enum=False), nullable=False, default=ETLJobStatus.PENDING)
     created_at = Column(DateTime, nullable=False, server_default=func.now())
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
@@ -252,6 +241,7 @@ class ETLJob(Base):
     
     # Relationships
     discipline = relationship("Discipline")
+    user = relationship("User", back_populates="etl_jobs")
     
     def __repr__(self) -> str:
         return f"<ETLJob(id={self.id}, task_id={self.task_id}, status={self.status})>"

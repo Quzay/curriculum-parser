@@ -10,7 +10,7 @@ Tests that foreign key relationships are validated:
 import pytest
 import json
 from app.database import SessionLocal, Base, engine
-from app.models import Lecturer, Discipline, Section, Theme, Activity, ActivityType
+from app.models import User, RoleEnum, Discipline, Section, Theme, Activity, ActivityType
 
 
 @pytest.fixture(scope='module')
@@ -28,11 +28,11 @@ def db_session():
 def seed_data(db_session):
     """Seed test data for relation tests."""
     # Create test lecturer
-    lecturer = Lecturer(
+    lecturer = User(
         full_name="Тестовий Викладач",
         email="test_relation@example.com",
         password_hash="hash123",
-        role="lecturer"
+        role = RoleEnum.lecturer
     )
     db_session.add(lecturer)
     db_session.flush()
@@ -84,7 +84,7 @@ def seed_data(db_session):
 class TestDisciplineRelations:
     """Test Discipline -> Lecturer relation validation."""
     
-    def test_create_discipline_with_valid_lecturer(self, client, seed_data):
+    def test_create_discipline_with_valid_lecturer(self, client, seed_data, admin_auth_header):
         """Should create discipline when lecturer exists."""
         response = client.post('/api/disciplines', 
             json={
@@ -92,11 +92,12 @@ class TestDisciplineRelations:
                 'course': 2,
                 'ects_credits': 4.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
-        assert response.status_code in [200, 201]
+        assert response.status_code == 201
     
-    def test_create_discipline_with_invalid_lecturer(self, client):
+    def test_create_discipline_with_invalid_lecturer(self, client, admin_auth_header):
         """Should return 422 when lecturer does not exist."""
         response = client.post('/api/disciplines',
             json={
@@ -104,14 +105,15 @@ class TestDisciplineRelations:
                 'course': 2,
                 'ects_credits': 4.0,
                 'lecturer_id': 99999  # Non-existent lecturer
-            }
+            },
+            headers = admin_auth_header
         )
         assert response.status_code == 422
         data = json.loads(response.data)
         assert 'error' in data
         assert 'lecturer_id' in str(data)
     
-    def test_update_discipline_with_invalid_lecturer(self, client, seed_data):
+    def test_update_discipline_with_invalid_lecturer(self, client, seed_data, admin_auth_header):
         """Should return 422 when updating with non-existent lecturer."""
         # First create a discipline
         create_response = client.post('/api/disciplines',
@@ -120,26 +122,27 @@ class TestDisciplineRelations:
                 'course': 1,
                 'ects_credits': 3.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         
-        if create_response.status_code in [200, 201]:
-            discipline_id = json.loads(create_response.data)['id']
+        assert create_response.status_code == 201
+        discipline_id = json.loads(create_response.data)['id']
             
             # Try to update with invalid lecturer
-            update_response = client.put(f'/api/disciplines/{discipline_id}',
-                json={'lecturer_id': 99999}
-            )
-            assert update_response.status_code == 422
+        update_response = client.put(f'/api/disciplines/{discipline_id}',
+            json={'lecturer_id': 99999}, headers = admin_auth_header
+        )
+        assert update_response.status_code == 422
 
 
 class TestAPIValidationErrors:
     """Test that API returns proper 422 errors."""
     
-    def test_discipline_missing_required_fields(self, client):
+    def test_discipline_missing_required_fields(self, client, admin_auth_header):
         """Should return 422 for missing required fields."""
         response = client.post('/api/disciplines',
-            json={'name': 'Тільки назва'}  # Missing course, ects_credits, lecturer_id
+            json={'name': 'Тільки назва'}, headers = admin_auth_header  # Missing course, ects_credits, lecturer_id
         )
         assert response.status_code == 422
         data = json.loads(response.data)
@@ -147,7 +150,7 @@ class TestAPIValidationErrors:
         assert data['error'] == 'Validation failed'
         assert 'details' in data
     
-    def test_discipline_invalid_course(self, client, seed_data):
+    def test_discipline_invalid_course(self, client, seed_data, admin_auth_header):
         """Should return 422 for invalid course number."""
         response = client.post('/api/disciplines',
             json={
@@ -155,13 +158,14 @@ class TestAPIValidationErrors:
                 'course': 10,  # Invalid: > 6
                 'ects_credits': 5.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         assert response.status_code == 422
         data = json.loads(response.data)
         assert 'course' in str(data['details'])
     
-    def test_discipline_invalid_ects(self, client, seed_data):
+    def test_discipline_invalid_ects(self, client, seed_data, admin_auth_header):
         """Should return 422 for invalid ECTS credits."""
         response = client.post('/api/disciplines',
             json={
@@ -169,13 +173,14 @@ class TestAPIValidationErrors:
                 'course': 3,
                 'ects_credits': 50.0,  # Invalid: > 30
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         assert response.status_code == 422
         data = json.loads(response.data)
         assert 'ects_credits' in str(data['details'])
     
-    def test_discipline_empty_name(self, client, seed_data):
+    def test_discipline_empty_name(self, client, seed_data, admin_auth_header):
         """Should return 422 for empty name."""
         response = client.post('/api/disciplines',
             json={
@@ -183,13 +188,14 @@ class TestAPIValidationErrors:
                 'course': 3,
                 'ects_credits': 5.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         assert response.status_code == 422
         data = json.loads(response.data)
         assert 'name' in str(data['details'])
     
-    def test_discipline_name_too_short(self, client, seed_data):
+    def test_discipline_name_too_short(self, client, seed_data, admin_auth_header):
         """Should return 422 for name with less than 2 characters."""
         response = client.post('/api/disciplines',
             json={
@@ -197,7 +203,8 @@ class TestAPIValidationErrors:
                 'course': 3,
                 'ects_credits': 5.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         assert response.status_code == 422
 
@@ -205,7 +212,7 @@ class TestAPIValidationErrors:
 class TestDataIntegrity:
     """Test data integrity validations."""
     
-    def test_valid_discipline_created(self, client, seed_data):
+    def test_valid_discipline_created(self, client, seed_data, admin_auth_header):
         """Valid data should create discipline successfully."""
         response = client.post('/api/disciplines',
             json={
@@ -213,7 +220,8 @@ class TestDataIntegrity:
                 'course': 4,
                 'ects_credits': 6.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         assert response.status_code in [200, 201]
         data = json.loads(response.data)
@@ -221,7 +229,7 @@ class TestDataIntegrity:
         assert data['course'] == 4
         assert data['ects_credits'] == 6.0
     
-    def test_partial_update_valid(self, client, seed_data):
+    def test_partial_update_valid(self, client, seed_data, admin_auth_header):
         """Partial update with valid data should succeed."""
         # Create discipline
         create_response = client.post('/api/disciplines',
@@ -230,18 +238,19 @@ class TestDataIntegrity:
                 'course': 2,
                 'ects_credits': 3.0,
                 'lecturer_id': seed_data['lecturer_id']
-            }
+            },
+            headers = admin_auth_header
         )
         
-        if create_response.status_code in [200, 201]:
-            discipline_id = json.loads(create_response.data)['id']
-            
-            # Partial update - only name
-            update_response = client.put(f'/api/disciplines/{discipline_id}',
-                json={'name': 'Оновлена назва'}
-            )
-            assert update_response.status_code == 200
-            data = json.loads(update_response.data)
-            assert data['name'] == 'Оновлена назва'
-            # Other fields should remain unchanged
-            assert data['course'] == 2
+        assert create_response.status_code == 201 
+        discipline_id = json.loads(create_response.data)['id']
+        
+        # Partial update - only name
+        update_response = client.put(f'/api/disciplines/{discipline_id}',
+            json={'name': 'Оновлена назва'}, headers = admin_auth_header
+        )
+        assert update_response.status_code == 200
+        data = json.loads(update_response.data)
+        assert data['name'] == 'Оновлена назва'
+        # Other fields should remain unchanged
+        assert data['course'] == 2

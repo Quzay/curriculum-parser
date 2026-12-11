@@ -1,8 +1,10 @@
 import pytest
 import os
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+load_dotenv()
 # Set TEST_DATABASE_URL before importing app modules
 # This ensures tests use isolated test database
 TEST_DATABASE_URL = os.getenv(
@@ -85,11 +87,11 @@ def auth_headers(client, db_session):
     """
     import uuid
     from api.auth import hash_password, generate_token
-    from app.models import Student
+    from app.models import User
     
     # Create test user with unique email
     unique_email = f"etl_test_user_{uuid.uuid4().hex[:8]}@test.com"
-    test_user = Student(
+    test_user = User(
         full_name="ETL Test User",
         email=unique_email,
         password_hash=hash_password("testpass123")
@@ -102,7 +104,54 @@ def auth_headers(client, db_session):
         user_id=test_user.id,
         email=test_user.email,
         role=test_user.role.value,
-        user_type="student"
     )
     
+    return {"Authorization": f"Bearer {token}"}
+
+@pytest.fixture
+def admin_auth_header(db_session):
+    import uuid
+    from app.models import User, RoleEnum
+    from api.auth import hash_password, generate_token
+
+    admin = User(
+        full_name="Test Admin",
+        email=f"admin_{uuid.uuid4().hex[:8]}@test.com",
+        password_hash=hash_password("testadminpass"),
+        role=RoleEnum.admin
+    )
+
+    db_session.add(admin)
+    db_session.commit()
+
+    token = generate_token(
+        user_id=admin.id,
+        email=admin.email,
+        role=admin.role.value
+    )
+
+    return {"Authorization": f"Bearer {token}"}
+
+@pytest.fixture
+def lecturer_auth_header(db_session):
+    import uuid
+    from app.models import User, RoleEnum
+    from api.auth import hash_password, generate_token
+
+    lecturer = User(
+        full_name="Test Lecturer",
+        email=f"lecturer_{uuid.uuid4().hex[:8]}@test.com",
+        password_hash=hash_password("testpass123"),
+        role=RoleEnum.lecturer
+    )
+
+    db_session.add(lecturer)
+    db_session.commit()
+
+    token = generate_token(
+        user_id=lecturer.id,
+        email=lecturer.email,
+        role=lecturer.role.value
+    )
+
     return {"Authorization": f"Bearer {token}"}

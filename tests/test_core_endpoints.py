@@ -17,19 +17,21 @@ from app.models import (
     ActivityType,
     ControlForm,
     Discipline,
-    Lecturer,
+    User,
     Schedule,
     Section,
     Semester,
     Theme,
+    RoleEnum
 )
 
 
 def _seed_schedule_data(db_session):
-    lecturer = Lecturer(
+    lecturer = User(
         full_name=f"Schedule Lecturer {uuid.uuid4().hex[:6]}",
         email=f"schedule_{uuid.uuid4().hex[:8]}@test.com",
         password_hash="hash",
+        role = RoleEnum.lecturer
     )
     db_session.add(lecturer)
     db_session.commit()

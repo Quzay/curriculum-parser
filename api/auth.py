@@ -9,11 +9,11 @@ import jwt
 import hashlib
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import request, jsonify, g
+from flask import request, g
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import Lecturer, Student, RoleEnum
+from app.models import User, RoleEnum
 from api.config import Config
 
 
@@ -52,7 +52,7 @@ def verify_password(password: str, password_hash: str) -> bool:
 # JWT Token Management
 # ============================================================================
 
-def generate_token(user_id: int, email: str, role: str, user_type: str) -> str:
+def generate_token(user_id: int, email: str, role: str,) -> str:
     """
     Generate a JWT token for authenticated user.
     
@@ -60,7 +60,6 @@ def generate_token(user_id: int, email: str, role: str, user_type: str) -> str:
         user_id: Database ID of the user
         email: User's email address
         role: User's role (admin, lecturer, viewer)
-        user_type: Type of user ('lecturer' or 'student')
         
     Returns:
         Encoded JWT token string
@@ -69,7 +68,6 @@ def generate_token(user_id: int, email: str, role: str, user_type: str) -> str:
         'user_id': user_id,
         'email': email,
         'role': role,
-        'user_type': user_type,
         'exp': datetime.now(timezone.utc) + timedelta(hours=Config.JWT_EXPIRATION_HOURS),
         'iat': datetime.now(timezone.utc)
     }
@@ -118,7 +116,7 @@ def token_required(f):
             token = auth_header.split(' ')[1]
         
         if not token:
-            return jsonify({
+            return ({
                 'error': 'Authentication required',
                 'message': 'Missing authorization token'
             }), 401
@@ -126,25 +124,34 @@ def token_required(f):
         try:
             # Decode and verify token
             payload = decode_token(token)
-            
-            # Store user info in Flask's g object
-            g.current_user = {
-                'user_id': payload['user_id'],
-                'email': payload['email'],
-                'role': payload['role'],
-                'user_type': payload['user_type']
-            }
-            
-            # Set database session variables for RLS
-            _set_db_session_context(payload['user_id'], payload['role'])
+            db =SessionLocal()
+            try:
+                user = db.query(User).filter(User.id == payload.get("user_id")).first()
+
+                if not user:
+                    return {
+                        'error': 'Authentication required',
+                        'message': 'User not found'
+                    }, 401
+                
+                g.current_user = {
+                    'user_id': user.id,
+                    'email': user.email,
+                    'role': user.role.value,
+                }
+
+                # Set database session variables for RLS
+                _set_db_session_context(user.id, user.role.value)
+            finally:
+                db.close()
             
         except jwt.ExpiredSignatureError:
-            return jsonify({
+            return ({
                 'error': 'Token expired',
                 'message': 'Please login again'
             }), 401
         except jwt.InvalidTokenError:
-            return jsonify({
+            return ({
                 'error': 'Invalid token',
                 'message': 'Token verification failed'
             }), 401
@@ -169,7 +176,7 @@ def role_required(*allowed_roles):
         @wraps(f)
         def decorated(*args, **kwargs):
             if not hasattr(g, 'current_user'):
-                return jsonify({
+                return ({
                     'error': 'Authentication required',
                     'message': 'Please authenticate first'
                 }), 401
@@ -182,7 +189,7 @@ def role_required(*allowed_roles):
             
             # Check if user's role is in allowed roles
             if user_role not in allowed_roles:
-                return jsonify({
+                return ({
                     'error': 'Access denied',
                     'message': f'Required role: {", ".join(allowed_roles)}'
                 }), 403
@@ -194,29 +201,7 @@ def role_required(*allowed_roles):
 
 
 def admin_required(f):
-    """
-    Decorator that requires admin role for the endpoint.
-    
-    Shortcut for @role_required('admin').
-    Must be used after @token_required decorator.
-    """
-    @wraps(f)
-    def decorated(*args, **kwargs):
-        if not hasattr(g, 'current_user'):
-            return jsonify({
-                'error': 'Authentication required',
-                'message': 'Please authenticate first'
-            }), 401
-        
-        if g.current_user.get('role') != 'admin':
-            return jsonify({
-                'error': 'Access denied',
-                'message': 'Admin privileges required'
-            }), 403
-        
-        return f(*args, **kwargs)
-    
-    return decorated
+    return role_required("admin")(f)
 
 
 # ============================================================================
@@ -264,50 +249,26 @@ def apply_db_context(db_session: Session):
 # User Authentication Functions
 # ============================================================================
 
-def authenticate_user(email: str, password: str) -> tuple:
-    """
-    Authenticate a user (lecturer or student) by email and password.
-    
-    Args:
-        email: User's email address
-        password: Plain text password
-        
-    Returns:
-        Tuple of (user_object, user_type) if authenticated, (None, None) otherwise
-    """
+def authenticate_user(email: str, password: str):
     db = SessionLocal()
     try:
-        # Check lecturers first
-        lecturer = db.query(Lecturer).filter(Lecturer.email == email).first()
-        if lecturer and verify_password(password, lecturer.password_hash):
-            return lecturer, 'lecturer'
-        
-        # Check students
-        student = db.query(Student).filter(Student.email == email).first()
-        if student and verify_password(password, student.password_hash):
-            return student, 'student'
-        
-        return None, None
+        user = db.query(User).filter(User.email == email).first()
+
+        if user and verify_password(password, user.password_hash):
+            return user
+
+        return None
     finally:
         db.close()
 
 
-def register_user(
-    email: str,
-    password: str,
-    full_name: str,
-    user_type: str = 'student',
-    role: RoleEnum = RoleEnum.viewer
-) -> tuple:
+def register_user(email: str, password: str, full_name: str) -> tuple:
     """
-    Register a new user (lecturer or student).
-    
+    Register a new user.
     Args:
         email: User's email address
         password: Plain text password (will be hashed)
         full_name: User's full name
-        user_type: 'lecturer' or 'student'
-        role: User's role (default: viewer)
         
     Returns:
         Tuple of (user_object, error_message)
@@ -317,30 +278,23 @@ def register_user(
     db = SessionLocal()
     try:
         # Check if email already exists
-        existing_lecturer = db.query(Lecturer).filter(Lecturer.email == email).first()
-        existing_student = db.query(Student).filter(Student.email == email).first()
+        existing_user = db.query(User).filter(User.email == email).first()
         
-        if existing_lecturer or existing_student:
+        if existing_user:
             return None, 'Email already registered'
         
         # Hash password
         password_hash = hash_password(password)
         
-        # Create user based on type
-        if user_type == 'lecturer':
-            user = Lecturer(
+        # Create user 
+       
+        user = User(
                 email=email,
                 password_hash=password_hash,
                 full_name=full_name,
-                role=role
+                role=RoleEnum.viewer
             )
-        else:
-            user = Student(
-                email=email,
-                password_hash=password_hash,
-                full_name=full_name,
-                role=role
-            )
+        
         
         db.add(user)
         db.commit()

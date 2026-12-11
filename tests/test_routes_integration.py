@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.models import Discipline, ETLJob, ETLJobStatus, Lecturer
+from app.models import Discipline, ETLJob, ETLJobStatus, User, RoleEnum, Section
 
 
 class _DummyAsyncResult:
@@ -18,10 +18,11 @@ class _DummyAsyncResult:
 
 
 def _create_discipline(db_session):
-    lecturer = Lecturer(
+    lecturer = User(
         full_name=f"Route Lecturer {uuid.uuid4().hex[:6]}",
         email=f"route_lect_{uuid.uuid4().hex[:8]}@test.com",
         password_hash="hash123",
+        role = RoleEnum.lecturer
     )
     db_session.add(lecturer)
     db_session.commit()
@@ -36,27 +37,78 @@ def _create_discipline(db_session):
     db_session.commit()
     return discipline
 
+def _create_section(db_session):
+    discipline = _create_discipline(db_session)
+
+    section = Section(
+        name="Test Section",
+        discipline_id=discipline.id
+    )
+
+    db_session.add(section)
+    db_session.commit()
+    db_session.refresh(section)
+
+    return section
+
 
 class TestSectionsRoutesIntegration:
-    def test_sections_list_not_implemented(self, client):
+    def test_sections_list(self, client):
         response = client.get("/api/sections")
-        assert response.status_code == 501
+        assert response.status_code == 200
 
-    def test_sections_create_not_implemented(self, client):
-        response = client.post("/api/sections", json={"name": "S"})
-        assert response.status_code == 501
 
-    def test_sections_detail_not_implemented(self, client):
-        response = client.get("/api/sections/1")
-        assert response.status_code == 501
+    def test_sections_create(self, client, db_session, admin_auth_header):
+        discipline = _create_discipline(db_session)
 
-    def test_sections_update_not_implemented(self, client):
-        response = client.put("/api/sections/1", json={"name": "X"})
-        assert response.status_code == 501
+        response = client.post("/api/sections", 
+            json={
+                "name": "Test Section" ,
+                "discipline_id" : discipline.id
+                },
+                headers = admin_auth_header
+            )
+        
+        assert response.status_code == 201
+        data = response.get_json()
+        assert data["name"] == "Test Section"
+        assert data["discipline_id"] == discipline.id
+        assert data["semester_id"] == None
 
-    def test_sections_delete_not_implemented(self, client):
-        response = client.delete("/api/sections/1")
-        assert response.status_code == 501
+
+    def test_sections_detail(self, client, db_session):
+        section = _create_section(db_session)
+
+        response = client.get(f"/api/sections/{section.id}")
+
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data["id"] == section.id
+        assert data["name"] == section.name
+
+
+    def test_sections_update(self, client, db_session, admin_auth_header):
+        section = _create_section(db_session)
+
+        response = client.put(f"/api/sections/{section.id}",
+                json={"name": "Updated section"},
+                headers = admin_auth_header)
+
+        assert response.status_code == 200
+        assert response.get_json()["name"] == "Updated section"
+        
+        db_session.refresh(section)
+        assert section.name == "Updated section"
+
+
+    def test_sections_delete(self, client, db_session, admin_auth_header):
+        section = _create_section(db_session)
+        
+        response = client.delete(f"/api/sections/{section.id}", headers = admin_auth_header)
+        assert response.status_code == 200
+
+        response = client.get(f"/api/sections/{section.id}")
+        assert response.status_code == 404
 
 
 class TestDisciplinesRoutesIntegration:
@@ -65,21 +117,21 @@ class TestDisciplinesRoutesIntegration:
         assert response.status_code == 200
         assert isinstance(response.get_json(), list)
 
-    def test_disciplines_post_no_data_returns_400(self, client):
-        response = client.post("/api/disciplines", json={})
+    def test_disciplines_post_no_data_returns_400(self, client, admin_auth_header):
+        response = client.post("/api/disciplines", json={}, headers = admin_auth_header)
         assert response.status_code == 400
 
     def test_disciplines_get_by_id_not_found(self, client):
         response = client.get("/api/disciplines/999999")
         assert response.status_code == 404
 
-    def test_disciplines_put_no_data_returns_400(self, client, db_session):
+    def test_disciplines_put_no_data_returns_400(self, client, db_session, admin_auth_header):
         discipline = _create_discipline(db_session)
-        response = client.put(f"/api/disciplines/{discipline.id}", json={})
+        response = client.put(f"/api/disciplines/{discipline.id}", json={}, headers = admin_auth_header)
         assert response.status_code == 400
 
-    def test_disciplines_delete_not_found(self, client):
-        response = client.delete("/api/disciplines/999999")
+    def test_disciplines_delete_not_found(self, client, admin_auth_header):
+        response = client.delete("/api/disciplines/999999", headers = admin_auth_header)
         assert response.status_code == 404
 
 
@@ -102,7 +154,7 @@ class TestUploadRouteIntegration:
 
         class _Task:
             @staticmethod
-            def delay(*_args, **_kwargs):
+            def apply_async(*, args, task_id):                
                 return None
 
         monkeypatch.setattr("celery_app.tasks.run_etl_task", _Task)

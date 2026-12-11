@@ -2,7 +2,7 @@
 Topics (Themes) API Routes
 
 Provides read-only endpoints for topics/themes:
-- GET /api/topics - List all topics
+- GET /api/topics - List all topicsvalid.
 - GET /api/topics/<id> - Get topic details
 """
 
@@ -11,40 +11,16 @@ from flask_restful import Api, Resource
 
 from app.database import SessionLocal
 from app.models import Theme, Section, Discipline
+from api.auth import token_required
 
 
 topics_bp = Blueprint('topics', __name__)
 api = Api(topics_bp)
 
-
-def get_current_user():
-    """
-    Get current user from token.
-    
-    Returns tuple (user_dict, error_response, status_code)
-    """
-    auth_header = request.headers.get('Authorization')
-    if not auth_header or not auth_header.startswith('Bearer '):
-        return None, {"error": "Authentication required", "message": "Missing authorization token"}, 401
-    
-    token = auth_header.split(' ')[1]
-    
-    try:
-        from api.auth import decode_token
-        payload = decode_token(token)
-        return {
-            'user_id': payload['user_id'],
-            'email': payload['email'],
-            'role': payload['role'],
-            'user_type': payload['user_type']
-        }, None, None
-    except Exception as e:
-        return None, {"error": "Invalid token", "message": str(e)}, 401
-
-
 class TopicList(Resource):
     """List all topics/themes."""
-    
+
+    @token_required
     def get(self):
         """
         Get list of all topics with pagination.
@@ -64,10 +40,6 @@ class TopicList(Resource):
             "pages": 5
         }
         """
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
         
         # Pagination params
         page = request.args.get('page', 1, type=int)
@@ -121,7 +93,8 @@ class TopicList(Resource):
 
 class TopicDetail(Resource):
     """Get topic/theme details."""
-    
+
+    @token_required
     def get(self, topic_id):
         """
         Get topic details by ID.
@@ -135,10 +108,6 @@ class TopicDetail(Resource):
             "activities": [...]
         }
         """
-        # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
         
         session = SessionLocal()
         try:

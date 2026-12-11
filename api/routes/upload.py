@@ -8,12 +8,13 @@ Provides endpoint for uploading Excel files and auto-starting ETL:
 import os
 import uuid
 from datetime import datetime
-from flask import Blueprint, request
+from flask import Blueprint, request, g
 from flask_restful import Api, Resource
 from werkzeug.utils import secure_filename
 
 from app.database import SessionLocal
 from app.models import ETLJob, ETLJobStatus, Discipline
+from api.auth import token_required
 
 
 upload_bp = Blueprint('upload', __name__)
@@ -29,35 +30,10 @@ def allowed_file(filename):
     """Check if file extension is allowed."""
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
-
-def get_current_user():
-    """
-    Get current user from token.
-    
-    Returns tuple (user_dict, error_response, status_code)
-    """
-    auth_header = request.headers.get('Authorization')
-    if not auth_header or not auth_header.startswith('Bearer '):
-        return None, {"error": "Authentication required", "message": "Missing authorization token"}, 401
-    
-    token = auth_header.split(' ')[1]
-    
-    try:
-        from api.auth import decode_token
-        payload = decode_token(token)
-        return {
-            'user_id': payload['user_id'],
-            'email': payload['email'],
-            'role': payload['role'],
-            'user_type': payload['user_type']
-        }, None, None
-    except Exception as e:
-        return None, {"error": "Invalid token", "message": str(e)}, 401
-
-
 class FileUpload(Resource):
     """Upload Excel file and automatically start ETL process."""
-    
+
+    @token_required
     def post(self):
         """
         Upload Excel file and start ETL.
@@ -76,9 +52,7 @@ class FileUpload(Resource):
         }
         """
         # Check authentication
-        user, error, status_code = get_current_user()
-        if error:
-            return error, status_code
+        user = g.current_user
         
         # Check if file is present
         if 'file' not in request.files:
@@ -145,7 +119,10 @@ class FileUpload(Resource):
             # Try to start Celery task (async)
             try:
                 from celery_app.tasks import run_etl_task
-                run_etl_task.delay(job_id, filepath, discipline_id)
+                run_etl_task.apply_async(
+                    args = (filepath, discipline_id, user["user_id"]),
+                    task_id = task_id
+                )
             except Exception as celery_error:
                 # If Celery/Redis not available, run synchronously
                 try:
